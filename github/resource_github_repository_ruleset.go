@@ -236,6 +236,42 @@ func resourceGithubRepositoryRuleset() *schema.Resource {
 										Default:     false,
 										Description: "All conversations on code must be resolved before a pull request can be merged. Defaults to `false`.",
 									},
+									"require_extra_approval_for_unattributed_changes": {
+										Type:        schema.TypeBool,
+										Optional:    true,
+										Default:     true,
+										Description: "Require an additional approval when changes in the pull request cannot be attributed to its author, such as commits pushed by someone else. Defaults to `true`, as on GitHub.",
+									},
+									"dismissal_restriction": {
+										Type:        schema.TypeList,
+										MaxItems:    1,
+										Optional:    true,
+										Description: "Restrict who can dismiss pull request reviews. When omitted, anyone with write access can dismiss reviews.",
+										Elem: &schema.Resource{
+											Schema: map[string]*schema.Schema{
+												"allowed_actor": {
+													Type:        schema.TypeSet,
+													Optional:    true,
+													Description: "Actors allowed to dismiss reviews. When empty, nobody can dismiss reviews.",
+													Elem: &schema.Resource{
+														Schema: map[string]*schema.Schema{
+															"id": {
+																Type:        schema.TypeInt,
+																Required:    true,
+																Description: "The ID of the actor.",
+															},
+															"type": {
+																Type:             schema.TypeString,
+																Required:         true,
+																ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"User", "Team", "IntegrationInstallation", "RepositoryRole"}, false)),
+																Description:      "The type of the actor. Can be one of: `User`, `Team`, `IntegrationInstallation`, `RepositoryRole`.",
+															},
+														},
+													},
+												},
+											},
+										},
+									},
 									"required_reviewers": {
 										Type:        schema.TypeList,
 										Optional:    true,
@@ -290,9 +326,8 @@ func resourceGithubRepositoryRuleset() *schema.Resource {
 								Schema: map[string]*schema.Schema{
 									"required_check": {
 										Type:        schema.TypeSet,
-										MinItems:    1,
-										Required:    true,
-										Description: "Status checks that are required. Several can be defined.",
+										Optional:    true,
+										Description: "Status checks that are required. Several can be defined. May be empty, which GitHub accepts; `strict_required_status_checks_policy` then still applies.",
 										Elem: &schema.Resource{
 											Schema: map[string]*schema.Schema{
 												"context": {

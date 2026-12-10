@@ -217,12 +217,24 @@ The `rules` block supports the following:
 - `require_last_push_approval` - (Optional) (Boolean) Whether the most recent reviewable push must be approved by someone other than the person who pushed it. Defaults to `false`.
 - `required_approving_review_count` - (Optional) (Number) The number of approving reviews that are required before a pull request can be merged. Defaults to `0`.
 - `required_review_thread_resolution` - (Optional) (Boolean) All conversations on code must be resolved before a pull request can be merged. Defaults to `false`.
+- `require_extra_approval_for_unattributed_changes` - (Optional) (Boolean) Require an additional approval when changes in the pull request cannot be attributed to its author, such as commits pushed by someone else. Defaults to `true`, as on GitHub.
+- `dismissal_restriction` - (Optional) (Block List, Max: 1) Restrict who can dismiss pull request reviews. When omitted, anyone with write access can dismiss reviews. (see [below for nested schema](#rulespull_requestdismissal_restriction))
 
 #### rules.copilot_code_review
 
 - `review_on_push` - (Optional) (Boolean) Copilot automatically reviews each new push to the pull request. Defaults to `false`.
 
 - `review_draft_pull_requests` - (Optional) (Boolean) Copilot automatically reviews draft pull requests before they are marked as ready for review. Defaults to `false`.
+
+#### rules.pull_request.dismissal_restriction
+
+- `allowed_actor` - (Optional) (Block Set) Actors allowed to dismiss reviews. When empty, nobody can dismiss reviews. (see [below for nested schema](#rulespull_requestdismissal_restrictionallowed_actor))
+
+#### rules.pull_request.dismissal_restriction.allowed_actor
+
+- `id` - (Required) (Number) The ID of the actor.
+
+- `type` - (Required) (String) The type of the actor. Can be one of: `User`, `Team`, `IntegrationInstallation`, `RepositoryRole`.
 
 #### rules.pull_request.required_reviewers
 
@@ -244,7 +256,7 @@ The `rules` block supports the following:
 
 #### rules.required_status_checks
 
-- `required_check` - (Required) (Block Set, Min: 1) Status checks that are required. Several can be defined. (see [below for nested schema](#rulesrequired_status_checksrequired_check))
+- `required_check` - (Optional) (Block Set) Status checks that are required. Several can be defined. May be empty, which GitHub accepts; `strict_required_status_checks_policy` then still applies. (see [below for nested schema](#rulesrequired_status_checksrequired_check))
 
 - `strict_required_status_checks_policy` - (Optional) (Boolean) Whether pull requests targeting a matching branch must be tested with the latest code. This setting will not take effect unless at least one status check is enabled. Defaults to `false`.
 

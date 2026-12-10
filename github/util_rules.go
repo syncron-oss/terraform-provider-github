@@ -92,6 +92,47 @@ func flattenRequiredReviewers(reviewers []*github.RulesetRequiredReviewer) []map
 	return reviewersList
 }
 
+// expandDismissalRestriction converts the dismissal_restriction block. No block means no restriction,
+// which is sent as an explicit disabled restriction so that an update clears an existing one.
+func expandDismissalRestriction(input any) *github.DismissalRestriction {
+	v, ok := input.([]any)
+	if !ok || len(v) == 0 {
+		return &github.DismissalRestriction{Enabled: false}
+	}
+	restriction := &github.DismissalRestriction{Enabled: true, AllowedActors: []*github.DismissalRestrictionActor{}}
+	block, _ := v[0].(map[string]any)
+	if block == nil {
+		return restriction
+	}
+	if actors, ok := block["allowed_actor"].(*schema.Set); ok {
+		for _, item := range actors.List() {
+			actor, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			actorType, _ := actor["type"].(string)
+			restriction.AllowedActors = append(restriction.AllowedActors, &github.DismissalRestrictionActor{
+				ID:   toInt64(actor["id"]),
+				Type: github.DismissalRestrictionActorType(actorType),
+			})
+		}
+	}
+	return restriction
+}
+
+// flattenDismissalRestriction converts a dismissal restriction to Terraform state; a disabled
+// (or absent) restriction flattens to no block.
+func flattenDismissalRestriction(restriction *github.DismissalRestriction) []map[string]any {
+	if restriction == nil || !restriction.Enabled {
+		return []map[string]any{}
+	}
+	actors := make([]map[string]any, 0, len(restriction.AllowedActors))
+	for _, actor := range restriction.AllowedActors {
+		actors = append(actors, map[string]any{"id": int(actor.ID), "type": string(actor.Type)})
+	}
+	return []map[string]any{{"allowed_actor": actors}}
+}
+
 func resourceGithubRulesetObject(d *schema.ResourceData, org string) github.RepositoryRuleset {
 	isOrgLevel := len(org) > 0
 
@@ -445,6 +486,9 @@ func expandRules(input []any, org bool) *github.RepositoryRulesetRules {
 			RequiredApprovingReviewCount:   toInt(pullRequestMap["required_approving_review_count"]),
 			RequiredReviewThreadResolution: pullRequestMap["required_review_thread_resolution"].(bool),
 			AllowedMergeMethods:            toPullRequestMergeMethods(allowedMergeMethods),
+			// Always sent by go-github; the schema default (true) matches GitHub's.
+			RequireExtraApprovalForUnattributedChanges: pullRequestMap["require_extra_approval_for_unattributed_changes"].(bool),
+			DismissalRestriction:                       expandDismissalRestriction(pullRequestMap["dismissal_restriction"]),
 		}
 
 		// Add required reviewers if provided
@@ -472,7 +516,12 @@ func expandRules(input []any, org bool) *github.RepositoryRulesetRules {
 
 	// Required status checks rule
 	if v, ok := rulesMap["required_status_checks"].([]any); ok && len(v) != 0 {
-		requiredStatusMap := v[0].(map[string]any)
+		// An empty block arrives as nil; treat it as no checks with default settings.
+		requiredStatusMap, _ := v[0].(map[string]any)
+		if requiredStatusMap == nil {
+			requiredStatusMap = map[string]any{"strict_required_status_checks_policy": false, "do_not_enforce_on_create": false}
+		}
+		// Must stay non-nil: an empty list is sent as [] (GitHub accepts it), nil would be sent as null.
 		requiredStatusChecks := make([]*github.RuleStatusCheck, 0)
 
 		if requiredStatusChecksInput, ok := requiredStatusMap["required_check"]; ok {
@@ -696,13 +745,15 @@ func flattenRules(ctx context.Context, rules *github.RepositoryRulesetRules, org
 	if rules.PullRequest != nil {
 		pullRequestSlice := make([]map[string]any, 0)
 		pullRequestSlice = append(pullRequestSlice, map[string]any{
-			"dismiss_stale_reviews_on_push":     rules.PullRequest.DismissStaleReviewsOnPush,
-			"require_code_owner_review":         rules.PullRequest.RequireCodeOwnerReview,
-			"require_last_push_approval":        rules.PullRequest.RequireLastPushApproval,
-			"required_approving_review_count":   rules.PullRequest.RequiredApprovingReviewCount,
-			"required_review_thread_resolution": rules.PullRequest.RequiredReviewThreadResolution,
-			"allowed_merge_methods":             rules.PullRequest.AllowedMergeMethods,
-			"required_reviewers":                flattenRequiredReviewers(rules.PullRequest.RequiredReviewers),
+			"dismiss_stale_reviews_on_push":                   rules.PullRequest.DismissStaleReviewsOnPush,
+			"require_code_owner_review":                       rules.PullRequest.RequireCodeOwnerReview,
+			"require_last_push_approval":                      rules.PullRequest.RequireLastPushApproval,
+			"required_approving_review_count":                 rules.PullRequest.RequiredApprovingReviewCount,
+			"required_review_thread_resolution":               rules.PullRequest.RequiredReviewThreadResolution,
+			"allowed_merge_methods":                           rules.PullRequest.AllowedMergeMethods,
+			"required_reviewers":                              flattenRequiredReviewers(rules.PullRequest.RequiredReviewers),
+			"require_extra_approval_for_unattributed_changes": rules.PullRequest.RequireExtraApprovalForUnattributedChanges,
+			"dismissal_restriction":                           flattenDismissalRestriction(rules.PullRequest.DismissalRestriction),
 		})
 		tflog.Debug(ctx, "Flattened Pull Request rules slice", map[string]any{"pull_request": pullRequestSlice})
 		rulesMap["pull_request"] = pullRequestSlice
